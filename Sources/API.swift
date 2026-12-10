@@ -30,7 +30,7 @@ struct APIError: LocalizedError {
 /// which the server checks (Studio Ulster account, issued to this app) before running anything.
 final class API {
     static let shared = API()
-    var tokenProvider: (() async throws -> String)?
+    var tokenProvider: (() async throws -> (idToken: String, accessToken: String))?
     var onAuthFailure: (@MainActor () -> Void)?
 
     private let session: URLSession = {
@@ -51,14 +51,16 @@ final class API {
             throw APIError(message: "This build of the app has not been set up with the service desk address. Contact IT.")
         }
         guard let tokenProvider else { throw APIError(message: "Sign in first.", authError: true) }
-        let token = try await tokenProvider()
+        let tokens = try await tokenProvider()
         // The server recognises app requests by the body starting with {"mobile":true, so the order is fixed here.
         let body = "{\"mobile\":true,\"fn\":" + JSON.string(fn).encoded()
-            + ",\"idToken\":" + JSON.string(token).encoded()
+            + ",\"idToken\":" + JSON.string(tokens.idToken).encoded()
             + ",\"args\":" + JSON.array(args).encoded() + "}"
         var request = URLRequest(url: url)
         request.httpMethod = "POST"
         request.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
+        // Lets the request through Google's "Studio Ulster only" check on the web app.
+        request.setValue("Bearer " + tokens.accessToken, forHTTPHeaderField: "Authorization")
         request.httpBody = Data(body.utf8)
         let data: Data, response: URLResponse
         do {
@@ -69,6 +71,9 @@ final class API {
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200, let json = try? JSON.parse(data), !json["ok"].isNull else {
+            if status == 401 || status == 403 {
+                throw APIError(message: "Google didn't let this request through to the service desk (HTTP \(status)). Sign out and sign in again. If it keeps happening, contact IT.")
+            }
             throw APIError(message: status == 200
                 ? "The service desk sent an unexpected reply. Try again, or contact IT if it keeps happening."
                 : "The service desk is unavailable (HTTP \(status)). Try again shortly.")

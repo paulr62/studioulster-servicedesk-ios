@@ -42,17 +42,26 @@ final class AppSession: ObservableObject {
     }
 
     init() {
-        API.shared.tokenProvider = { try await AppSession.idToken() }
+        API.shared.tokenProvider = { try await AppSession.credentials() }
         API.shared.onAuthFailure = { [weak self] in self?.authFailed() }
     }
 
-    nonisolated static func idToken() async throws -> String {
+    /// Google only lets a request through to a "Studio Ulster only" web app when it carries the person's
+    /// access token with Drive read permission. The app never reads Drive itself: the permission is just
+    /// what Google's web app gateway asks for. The ID token proves to our script who is calling.
+    static let gatewayScope = "https://www.googleapis.com/auth/drive.readonly"
+
+    nonisolated static func credentials() async throws -> (idToken: String, accessToken: String) {
         guard let user = await MainActor.run(body: { GIDSignIn.sharedInstance.currentUser }) else {
             throw APIError(message: "Sign in again.", authError: true)
         }
         let fresh = try await user.refreshTokensIfNeeded()
-        guard let token = fresh.idToken?.tokenString else { throw APIError(message: "Sign in again.", authError: true) }
-        return token
+        guard let id = fresh.idToken?.tokenString else { throw APIError(message: "Sign in again.", authError: true) }
+        return (id, fresh.accessToken.tokenString)
+    }
+
+    private var hasGatewayScope: Bool {
+        GIDSignIn.sharedInstance.currentUser?.grantedScopes?.contains(Self.gatewayScope) == true
     }
 
     func start() async {
@@ -65,8 +74,12 @@ final class AppSession: ObservableObject {
         if GIDSignIn.sharedInstance.hasPreviousSignIn() {
             do {
                 _ = try await GIDSignIn.sharedInstance.restorePreviousSignIn()
-                await loadBoot()
-                return
+                if hasGatewayScope {
+                    await loadBoot()
+                    return
+                }
+                // Signed in with an older version of the app: sign in again to grant the extra permission.
+                GIDSignIn.sharedInstance.signOut()
             } catch {}
         }
         phase = .signedOut
@@ -76,11 +89,17 @@ final class AppSession: ObservableObject {
         signInError = nil
         guard let presenter = UIApplication.shared.topViewController else { return }
         do {
-            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter, hint: nil, additionalScopes: nil)
+            let result = try await GIDSignIn.sharedInstance.signIn(withPresenting: presenter, hint: nil,
+                                                                   additionalScopes: [Self.gatewayScope])
             let mail = result.user.profile?.email.lowercased() ?? ""
             guard mail.hasSuffix("@" + Config.allowedDomain) else {
                 GIDSignIn.sharedInstance.signOut()
                 signInError = "Sign in with your Studio Ulster Google account."
+                return
+            }
+            guard result.user.grantedScopes?.contains(Self.gatewayScope) == true else {
+                GIDSignIn.sharedInstance.signOut()
+                signInError = "Tick the Google Drive permission when you sign in. The app only uses it to reach the service desk securely: it never opens your files."
                 return
             }
             await loadBoot()
