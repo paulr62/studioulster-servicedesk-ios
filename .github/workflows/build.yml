@@ -49,11 +49,17 @@ jobs:
       - name: Check the secrets are set
         id: check
         run: |
+          # Tidy the two app settings: drop stray spaces/line breaks, and use the standard public
+          # form of a Workspace web app address (…/a/macros/<domain>/s/<id>/exec → …/macros/s/<id>/exec).
+          GOOGLE_IOS_CLIENT_ID=$(printf '%s' "$GOOGLE_IOS_CLIENT_ID" | tr -d '[:space:]')
+          DESK_API_URL=$(printf '%s' "$DESK_API_URL" | tr -d '[:space:]' | sed -E 's#^https://script\.google\.com/a/macros/[^/]+/s/#https://script.google.com/macros/s/#')
+          echo "CLEAN_CLIENT_ID=$GOOGLE_IOS_CLIENT_ID" >> "$GITHUB_ENV"
+          echo "CLEAN_API_URL=$DESK_API_URL" >> "$GITHUB_ENV"
           missing=""
           for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID GOOGLE_IOS_CLIENT_ID DESK_API_URL; do [ -n "${!v}" ] || missing="$missing $v"; done
           if [ -n "$missing" ]; then echo "::error::Missing secrets:$missing"; exit 1; fi
           case "$GOOGLE_IOS_CLIENT_ID" in *.apps.googleusercontent.com) ;; *) echo "::error::GOOGLE_IOS_CLIENT_ID should end .apps.googleusercontent.com"; exit 1;; esac
-          case "$DESK_API_URL" in https://script.google.com/macros/s/*/exec) ;; *) echo "::error::DESK_API_URL should be the …/exec URL of the 'Anyone' deployment"; exit 1;; esac
+          case "$DESK_API_URL" in https://script.google.com/macros/s/*/exec) ;; *) echo "::error::DESK_API_URL should be the …/exec web app URL of the 'Anyone' deployment (it starts https://script.google.com/ and ends /exec)"; exit 1;; esac
 
       - uses: maxim-lobanov/setup-xcode@v1
         with:
@@ -82,15 +88,15 @@ jobs:
         run: |
           # Build unsigned, then sign ad hoc with the entitlements (push, NFC). The export step
           # re-signs it with Apple's cloud-managed distribution certificate.
-          PREFIX="${GOOGLE_IOS_CLIENT_ID%.apps.googleusercontent.com}"
+          PREFIX="${CLEAN_CLIENT_ID%.apps.googleusercontent.com}"
           xcodebuild archive \
             -project ServiceDesk.xcodeproj -scheme ServiceDesk -configuration Release \
             -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
             DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO \
             CURRENT_PROJECT_VERSION=${{ github.run_number }} \
-            GOOGLE_CLIENT_ID="$GOOGLE_IOS_CLIENT_ID" \
+            GOOGLE_CLIENT_ID="$CLEAN_CLIENT_ID" \
             GOOGLE_REVERSED_CLIENT_ID="com.googleusercontent.apps.$PREFIX" \
-            DESK_API_URL="$DESK_API_URL" > archive.log 2>&1 \
+            DESK_API_URL="$CLEAN_API_URL" > archive.log 2>&1 \
             || { grep -E "error:" archive.log | sort -u; exit 1; }
           APP=build/App.xcarchive/Products/Applications/ServiceDesk.app
           test -f "$APP/ServiceDesk"
