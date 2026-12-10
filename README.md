@@ -24,7 +24,7 @@ Repository secrets needed for TestFlight builds:
 | `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` | App Store Connect API key (same as the fitness app) |
 | `APPLE_TEAM_ID` | Apple Developer team ID |
 | `GOOGLE_IOS_CLIENT_ID` | The iOS OAuth client ID from Google Cloud (`….apps.googleusercontent.com`) |
-| `DESK_API_URL` | The `…/exec` URL of the service desk's **Anyone** deployment (the mobile API) |
+| `DESK_API_URL` | The `…/exec` URL of the service desk's **Mobile API** deployment (Studio Ulster only) |
 
 Server-side setup (Supabase migration, Edge Function, Script Properties) is in `DEPLOY-v10.md` in the service desk code folder.
 
