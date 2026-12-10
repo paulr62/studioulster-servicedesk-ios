@@ -1,0 +1,81 @@
+import Foundation
+
+enum Config {
+    /// The "Anyone" Apps Script deployment URL (…/exec), set at build time from the DESK_API_URL secret.
+    static var apiURL: URL? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: "DeskAPIURL") as? String,
+              s.hasPrefix("https://"), let url = URL(string: s) else { return nil }
+        return url
+    }
+    static var googleClientID: String? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: "GIDClientID") as? String,
+              s.hasSuffix(".apps.googleusercontent.com") else { return nil }
+        return s
+    }
+    static let allowedDomain = "studioulster.com"
+    static var version: String {
+        let v = Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "?"
+        let b = Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? "?"
+        return "\(v) (\(b))"
+    }
+}
+
+struct APIError: LocalizedError {
+    let message: String
+    var authError = false
+    var errorDescription: String? { message }
+}
+
+/// Calls the service desk's Apps Script functions. Every request carries a fresh Google ID token,
+/// which the server checks (Studio Ulster account, issued to this app) before running anything.
+final class API {
+    static let shared = API()
+    var tokenProvider: (() async throws -> String)?
+    var onAuthFailure: (@MainActor () -> Void)?
+
+    private let session: URLSession = {
+        let c = URLSessionConfiguration.default
+        c.timeoutIntervalForRequest = 60
+        c.timeoutIntervalForResource = 300
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        return URLSession(configuration: c)
+    }()
+
+    @discardableResult
+    func call(_ fn: String, _ args: JSON...) async throws -> JSON {
+        try await callArgs(fn, args)
+    }
+
+    func callArgs(_ fn: String, _ args: [JSON]) async throws -> JSON {
+        guard let url = Config.apiURL else {
+            throw APIError(message: "This build of the app has not been set up with the service desk address. Contact IT.")
+        }
+        guard let tokenProvider else { throw APIError(message: "Sign in first.", authError: true) }
+        let token = try await tokenProvider()
+        // The server recognises app requests by the body starting with {"mobile":true, so the order is fixed here.
+        let body = "{\"mobile\":true,\"fn\":" + JSON.string(fn).encoded()
+            + ",\"idToken\":" + JSON.string(token).encoded()
+            + ",\"args\":" + JSON.array(args).encoded() + "}"
+        var request = URLRequest(url: url)
+        request.httpMethod = "POST"
+        request.setValue("text/plain;charset=utf-8", forHTTPHeaderField: "Content-Type")
+        request.httpBody = Data(body.utf8)
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            if (error as? URLError)?.code == .cancelled { throw error }
+            throw APIError(message: "Can't reach the service desk. Check your connection and try again.")
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200, let json = try? JSON.parse(data), !json["ok"].isNull else {
+            throw APIError(message: status == 200
+                ? "The service desk sent an unexpected reply. Try again, or contact IT if it keeps happening."
+                : "The service desk is unavailable (HTTP \(status)). Try again shortly.")
+        }
+        if json["ok"].bool { return json["result"] }
+        let err = APIError(message: json["error"].text ?? "Something went wrong.", authError: json["authError"].bool)
+        if err.authError { await MainActor.run { onAuthFailure?() } }
+        throw err
+    }
+}

@@ -1,0 +1,147 @@
+name: Build iOS app
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+  schedule:
+    # A fresh TestFlight build on the 1st of each month, so installed copies never reach the 90-day expiry.
+    - cron: '23 4 1 * *'
+
+jobs:
+  check:
+    # Every push: make sure it compiles. Nothing is signed or uploaded.
+    if: github.event_name == 'push'
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+      - name: Compile
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          if ! xcodebuild -project ServiceDesk.xcodeproj -scheme ServiceDesk -configuration Release \
+              -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1; then
+            grep -E "error:" build.log | sort -u
+            tail -40 build.log
+            echo "::error::Compile failed"
+            exit 1
+          fi
+          grep -E "warning: " build.log | grep -v "/SourcePackages/" | sort -u | head -30 || true
+
+  testflight:
+    # Signed build, uploaded to TestFlight: only when started by hand (Actions > Run workflow)
+    # and on the 1st of each month. Needs the App Store Connect secrets plus the two app settings.
+    if: github.event_name != 'push'
+    runs-on: macos-15
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+      DESK_API_URL: ${{ secrets.DESK_API_URL }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the secrets are set
+        id: check
+        run: |
+          missing=""
+          for v in ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_P8 TEAM_ID GOOGLE_IOS_CLIENT_ID DESK_API_URL; do [ -n "${!v}" ] || missing="$missing $v"; done
+          if [ -n "$missing" ]; then echo "::error::Missing secrets:$missing"; exit 1; fi
+          case "$GOOGLE_IOS_CLIENT_ID" in *.apps.googleusercontent.com) ;; *) echo "::error::GOOGLE_IOS_CLIENT_ID should end .apps.googleusercontent.com"; exit 1;; esac
+          case "$DESK_API_URL" in https://script.google.com/macros/s/*/exec) ;; *) echo "::error::DESK_API_URL should be the …/exec URL of the 'Anyone' deployment"; exit 1;; esac
+
+      - uses: maxim-lobanov/setup-xcode@v1
+        with:
+          xcode-version: latest-stable
+
+      - name: Prepare
+        run: |
+          brew install xcodegen
+          xcodegen generate
+          mkdir -p ~/private_keys
+          printf '%s\n' "$ASC_KEY_P8" > ~/private_keys/AuthKey_$ASC_KEY_ID.p8
+          cat > ExportOptions.plist <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>export</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>uploadSymbols</key><true/>
+          </dict></plist>
+          PLIST
+
+      - name: Archive
+        run: |
+          # Build unsigned, then sign ad hoc with the entitlements (push, NFC). The export step
+          # re-signs it with Apple's cloud-managed distribution certificate.
+          PREFIX="${GOOGLE_IOS_CLIENT_ID%.apps.googleusercontent.com}"
+          xcodebuild archive \
+            -project ServiceDesk.xcodeproj -scheme ServiceDesk -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath build/App.xcarchive \
+            DEVELOPMENT_TEAM="$TEAM_ID" CODE_SIGNING_ALLOWED=NO \
+            CURRENT_PROJECT_VERSION=${{ github.run_number }} \
+            GOOGLE_CLIENT_ID="$GOOGLE_IOS_CLIENT_ID" \
+            GOOGLE_REVERSED_CLIENT_ID="com.googleusercontent.apps.$PREFIX" \
+            DESK_API_URL="$DESK_API_URL" > archive.log 2>&1 \
+            || { grep -E "error:" archive.log | sort -u; exit 1; }
+          APP=build/App.xcarchive/Products/Applications/ServiceDesk.app
+          test -f "$APP/ServiceDesk"
+          /usr/libexec/PlistBuddy -c 'Print :DeskAPIURL' "$APP/Info.plist" | grep -q '^https://script.google.com/' \
+            || { echo "::error::DeskAPIURL did not make it into Info.plist"; exit 1; }
+          codesign --force --sign - --entitlements Sources/ServiceDesk.entitlements "$APP"
+          codesign -d --entitlements - "$APP"
+
+      - name: Sign for App Store Connect
+        run: |
+          set -o pipefail
+          xcodebuild -exportArchive -archivePath build/App.xcarchive \
+            -exportOptionsPlist ExportOptions.plist -exportPath build/export \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath ~/private_keys/AuthKey_$ASC_KEY_ID.p8 \
+            -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" 2>&1 | tee export.log | tail -25
+
+      - name: Check the profile and signature include push and NFC
+        run: |
+          IPA=$(ls build/export/*.ipa | head -1)
+          rm -rf check && mkdir check && unzip -q "$IPA" -d check
+          APP=$(ls -d check/Payload/*.app | head -1)
+          security cms -D -i "$APP/embedded.mobileprovision" > profile.plist
+          echo "Profile: $(/usr/libexec/PlistBuddy -c 'Print :Name' profile.plist)"
+          /usr/libexec/PlistBuddy -c 'Print :Entitlements' profile.plist | tee profile-entitlements.txt
+          codesign -d --entitlements :- "$APP" > app-entitlements.plist 2>/dev/null
+          cat app-entitlements.plist
+          ok=yes
+          for k in aps-environment com.apple.developer.nfc.readersession.formats; do
+            grep -q "$k" profile-entitlements.txt || { echo "::error::Provisioning profile is missing $k"; ok=no; }
+            grep -q "<key>$k</key>" app-entitlements.plist || { echo "::error::Signed app is missing $k"; ok=no; }
+          done
+          [ "$ok" = yes ]
+
+      - name: Upload to TestFlight
+        run: |
+          IPA=$(ls build/export/*.ipa | head -1)
+          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee upload.log | tail -15
+          grep -qiE "No errors uploading|UPLOAD SUCCEEDED" upload.log
+
+      - name: Remove the key
+        if: always()
+        run: rm -rf ~/private_keys
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: testflight-logs
+          path: |
+            archive.log
+            export.log
+            upload.log
+            profile-entitlements.txt
+            app-entitlements.plist

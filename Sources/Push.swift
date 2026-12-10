@@ -1,0 +1,92 @@
+import Foundation
+import UIKit
+import UserNotifications
+
+/// Registers this iPhone for push notifications and tells the service desk its token.
+@MainActor
+final class PushManager {
+    static let shared = PushManager()
+    private(set) var token: String?
+    private var started = false
+
+    func start() {
+        guard !started else { return }
+        started = true
+        Task {
+            let center = UNUserNotificationCenter.current()
+            let settings = await center.notificationSettings()
+            if settings.authorizationStatus == .notDetermined {
+                _ = try? await center.requestAuthorization(options: [.alert, .sound, .badge])
+            }
+            let now = await center.notificationSettings()
+            if [.authorized, .provisional, .ephemeral].contains(now.authorizationStatus) {
+                UIApplication.shared.registerForRemoteNotifications()
+            }
+        }
+    }
+
+    var environment: String {
+        #if DEBUG
+        return "sandbox"
+        #else
+        return "production"
+        #endif
+    }
+
+    func didRegister(_ deviceToken: Data) {
+        let hex = deviceToken.map { String(format: "%02x", $0) }.joined()
+        token = hex
+        Task { _ = try? await API.shared.call("registerPushDevice", .string(hex), .string(environment)) }
+    }
+
+    func signOut() {
+        if let token { Task { _ = try? await API.shared.call("unregisterPushDevice", .string(token)) } }
+        started = false
+    }
+}
+
+final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication,
+                     didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        Task { @MainActor in PushManager.shared.didRegister(deviceToken) }
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        print("Push registration failed: \(error.localizedDescription)")
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        completionHandler([.banner, .list, .sound])
+    }
+
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        let info = response.notification.request.content.userInfo
+        let ticket = info["ticket_id"] as? String
+        let asset = info["asset_id"] as? String
+        Task { @MainActor in
+            if let ticket, !ticket.isEmpty { Router.shared.openTicket(ticket) }
+            else if let asset, !asset.isEmpty { Router.shared.openAsset(asset) }
+        }
+        completionHandler()
+    }
+}
+
+/// Opens records from notifications and quick actions.
+@MainActor
+final class Router: ObservableObject {
+    static let shared = Router()
+    enum Tab: Hashable { case home, tickets, scan, loans, more }
+    @Published var tab: Tab = .home
+    @Published var sheetTicket: String?
+    @Published var sheetAsset: String?
+
+    func openTicket(_ id: String) { sheetAsset = nil; sheetTicket = id }
+    func openAsset(_ id: String) { sheetTicket = nil; sheetAsset = id }
+}

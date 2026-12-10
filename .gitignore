@@ -1,0 +1,6 @@
+*.xcodeproj
+build/
+DerivedData/
+Sources/Info.plist
+Sources/*.entitlements
+.DS_Store
