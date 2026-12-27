@@ -53,7 +53,7 @@ struct AssetView: View {
                     Text(asset["description"].text ?? assetID)
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
-                    HStack(spacing: 6) {
+                    FlowLayout {
                         if isOut {
                             Badge(text: overdue ? "Overdue" : "Checked Out",
                                   systemImage: overdue ? "exclamationmark.triangle.fill" : "arrow.up.forward.circle.fill",

@@ -84,7 +84,7 @@ struct TicketDetailView: View {
                         .font(.title2.bold())
                         .fixedSize(horizontal: false, vertical: true)
                     let status = StatusLabel(status: ticket["status"].string)
-                    HStack(spacing: 6) {
+                    FlowLayout {
                         Badge(text: ticket["status"].string, color: status.color)
                         PriorityBadge(priority: ticket["priority"].string)
                         SLABadge(sla: ticket["sla"])

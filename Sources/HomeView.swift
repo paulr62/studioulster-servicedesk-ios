@@ -144,25 +144,46 @@ private struct MetricTile: View {
 
 struct TicketRow: View {
     let ticket: JSON
+
+    private var number: some View {
+        Text(ticket["ticket_number"].text ?? ticket.id)
+            .font(.caption.monospaced())
+            .foregroundStyle(.secondary)
+    }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 6) {
-                Text(ticket["ticket_number"].text ?? ticket.id)
-                    .font(.caption.monospaced())
-                    .foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                SLABadge(sla: ticket["sla"])
-                PriorityBadge(priority: ticket["priority"].string)
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    number
+                    Spacer(minLength: 4)
+                    SLABadge(sla: ticket["sla"])
+                    PriorityBadge(priority: ticket["priority"].string)
+                }
+                VStack(alignment: .leading, spacing: 4) {
+                    number
+                    FlowLayout {
+                        SLABadge(sla: ticket["sla"])
+                        PriorityBadge(priority: ticket["priority"].string)
+                    }
+                }
             }
             Text(ticket["title"].string)
                 .font(.headline)
                 .lineLimit(2)
-            HStack(spacing: 6) {
-                StatusLabel(status: ticket["status"].string)
-                Text("·").accessibilityHidden(true)
-                Text(ticket["type"].string)
-                Spacer(minLength: 4)
-                Text(Fmt.relative(ticket["updated"].text ?? ticket["created"].string))
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 6) {
+                    StatusLabel(status: ticket["status"].string)
+                    Text("·").accessibilityHidden(true)
+                    Text(ticket["type"].string)
+                    Spacer(minLength: 4)
+                    Text(Fmt.relative(ticket["updated"].text ?? ticket["created"].string))
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    StatusLabel(status: ticket["status"].string)
+                    Text(ticket["type"].string)
+                    Text(Fmt.relative(ticket["updated"].text ?? ticket["created"].string))
+                }
             }
             .font(.subheadline)
             .foregroundStyle(.secondary)
