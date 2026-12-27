@@ -51,8 +51,7 @@ jobs:
             || { tail -20 resolve.log; exit 1; }
           if ! xcodebuild -project ServiceDesk.xcodeproj -scheme ServiceDesk -configuration Debug \
               -destination 'generic/platform=iOS Simulator' -derivedDataPath build \
-              CODE_SIGNING_ALLOWED=NO SWIFT_ENABLE_EXPLICIT_MODULES=NO \
-              'SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG SCREENSHOTS' build > sim.log 2>&1; then
+              CODE_SIGNING_ALLOWED=NO APP_EXTRA_CONDITIONS=SCREENSHOTS build > sim.log 2>&1; then
             grep -E "error:" sim.log | sed 's#^.*/Sources/#Sources/#' | sort -u | head -10 | while IFS= read -r l; do echo "::error::$l"; done
             echo "::error::Simulator build failed"
             exit 1
