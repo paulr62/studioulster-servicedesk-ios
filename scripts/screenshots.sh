@@ -35,7 +35,7 @@ shoot() {  # udid label appearance textsize screens
   for s in $S; do
     xcrun simctl terminate "$D" "$BUNDLE" 2>/dev/null || true
     xcrun simctl launch "$D" "$BUNDLE" -screen "$s" >/dev/null
-    sleep "${WAIT:-9}"
+    sleep "${WAIT:-15}"
     xcrun simctl io "$D" screenshot --type=png "$OUT/${L}-${A}-${T}-${s}.png" >/dev/null 2>&1
     echo "shot ${L}-${A}-${T}-${s}"
   done
@@ -48,7 +48,7 @@ for entry in "small:$SMALL" "large:$LARGE"; do
   xcrun simctl status_bar "$D" override --time 9:41 --batteryState charged --batteryLevel 100 --cellularBars 4 --wifiBars 3 || true
   xcrun simctl install "$D" "$APP"
   # First launch is slow (the simulator compiles and caches the app): warm it up before shooting.
-  xcrun simctl launch "$D" "$BUNDLE" -screen home >/dev/null; sleep 25
+  xcrun simctl launch "$D" "$BUNDLE" -screen home >/dev/null; sleep 45
   xcrun simctl terminate "$D" "$BUNDLE" || true
   shoot "$D" "$L" light large "$SCREENS"
   shoot "$D" "$L" dark large "$SCREENS"

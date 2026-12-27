@@ -8,6 +8,8 @@ enum Brand {
     static let accent = Color.accentColor
     /// Text and icons placed on a filled accent background (white on deep green, navy on mint).
     static let onAccent = Color("OnAccent")
+    /// Fixed brand mint for the always-dark navy screens (sign-in, loading), so they look the same in any mode.
+    static let mint = Color(red: 136 / 255, green: 1, blue: 180 / 255)
 }
 
 enum Fmt {
@@ -179,6 +181,16 @@ extension View {
             buttonStyle(.glassProminent).foregroundStyle(Brand.onAccent)
         } else {
             buttonStyle(.borderedProminent).foregroundStyle(Brand.onAccent)
+        }
+    }
+
+    /// The main action on the navy brand screens: brand mint with navy text in every mode (14:1 contrast).
+    @ViewBuilder
+    func brandButtonStyle() -> some View {
+        if #available(iOS 26.0, *) {
+            buttonStyle(.glassProminent).tint(Brand.mint).foregroundStyle(Brand.navy)
+        } else {
+            buttonStyle(.borderedProminent).tint(Brand.mint).foregroundStyle(Brand.navy)
         }
     }
 

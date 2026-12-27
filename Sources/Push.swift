@@ -87,6 +87,12 @@ final class Router: ObservableObject {
     static let shared = Router()
     enum Tab: Hashable { case home, tickets, scan, loans, more }
     @Published var tab: Tab = .home
+
+    init() {
+        #if SCREENSHOTS
+        tab = ScreenshotMode.initialTab
+        #endif
+    }
     @Published var sheetTicket: String?
     @Published var sheetAsset: String?
     @Published var sheetNewTicket = false

@@ -7,17 +7,26 @@ enum ScreenshotMode {
     static var screen: String? { UserDefaults.standard.string(forKey: "screen") }
     static var isOn: Bool { screen != nil }
 
-    @MainActor
-    static func route(_ router: Router) {
+    /// The tab to start on, applied before the first frame so the tab view never has to switch.
+    static var initialTab: Router.Tab {
         switch screen {
-        case "tickets": router.tab = .tickets
-        case "scan": router.tab = .scan
-        case "loans": router.tab = .loans
-        case "more": router.tab = .more
-        case "ticket": router.tab = .tickets; router.sheetTicket = "T-1042"
-        case "asset": router.tab = .scan; router.sheetAsset = "AST-0107"
-        case "new": router.tab = .tickets; router.sheetNewTicket = true
-        default: router.tab = .home
+        case "tickets", "ticket", "new": return .tickets
+        case "scan", "asset": return .scan
+        case "loans": return .loans
+        case "more": return .more
+        default: return .home
+        }
+    }
+
+    /// Sheets open once the tabs are on screen.
+    @MainActor
+    static func route(_ router: Router) async {
+        try? await Task.sleep(for: .milliseconds(800))
+        switch screen {
+        case "ticket": router.sheetTicket = "T-1042"
+        case "asset": router.sheetAsset = "AST-0107"
+        case "new": router.sheetNewTicket = true
+        default: break
         }
     }
 }

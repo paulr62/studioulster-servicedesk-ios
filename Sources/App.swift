@@ -51,7 +51,7 @@ struct RootView: View {
                         Text(message)
                     } actions: {
                         Button("Try Again") { Task { await session.loadBoot() } }
-                            .primaryButtonStyle()
+                            .brandButtonStyle()
                             .controlSize(.large)
                         Button("Sign Out", role: .destructive) { session.signOut() }
                     }
@@ -117,12 +117,12 @@ struct SignInView: View {
                         Task { await session.signIn(); busy = false }
                     } label: {
                         HStack(spacing: 10) {
-                            if busy { ProgressView().tint(Brand.onAccent) }
+                            if busy { ProgressView().tint(Brand.navy) }
                             Text(busy ? "Signing In…" : "Sign In with Google").fontWeight(.semibold)
                         }
                         .frame(maxWidth: .infinity)
                     }
-                    .primaryButtonStyle()
+                    .brandButtonStyle()
                     .controlSize(.large)
                     .disabled(busy || session.signingOut)
                     Text("Use your @studioulster.com account.")
@@ -158,7 +158,7 @@ struct MainTabs: View {
         }
         .minimizingTabBar()
         #if SCREENSHOTS
-        .task { ScreenshotMode.route(router) }
+        .task { await ScreenshotMode.route(router) }
         #endif
         .sheet(isPresented: $router.sheetNewTicket) {
             NewTicketView { id in router.openTicket(id) }
