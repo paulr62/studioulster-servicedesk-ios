@@ -103,11 +103,11 @@ struct AssetView: View {
 
             Section("Details") {
                 row("Asset ID", asset.id)
-                row("Serial number", asset["serial_number"].string)
+                row("Serial Number", asset["serial_number"].string)
                 row("Manufacturer", asset["manufacturer"].string)
                 row("Category", asset["category"].string)
                 row("Status", asset["status"].string)
-                row("Home location", asset["location"].string)
+                row("Home Location", asset["location"].string)
                 row("Stage", asset["stage"].string)
                 row("Owner", asset["owner_email"].string)
             }

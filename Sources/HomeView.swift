@@ -9,6 +9,7 @@ struct HomeView: View {
     @State private var today = ""
     @State private var error: String?
     @State private var loaded = false
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
 
     var body: some View {
         NavigationStack {
@@ -28,7 +29,8 @@ struct HomeView: View {
 
                 if session.isAgent, !dashboard.isNull {
                     Section {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: dynamicTypeSize.isAccessibilitySize ? 320 : 150), spacing: 12)],
+                                  spacing: 12) {
                             MetricTile(title: "Active", value: dashboard["active"].int, symbol: "tray.full.fill", tint: .blue)
                             MetricTile(title: "P1 and P2", value: dashboard["critical"].int, symbol: "flame.fill", tint: .red)
                             MetricTile(title: "Unassigned", value: dashboard["unassigned"].int, symbol: "person.crop.circle.badge.questionmark.fill", tint: .orange)

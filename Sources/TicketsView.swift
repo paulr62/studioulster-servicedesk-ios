@@ -35,8 +35,8 @@ struct TicketsView: View {
             List {
                 if session.isAgent {
                     Picker("Show", selection: $mine) {
-                        Text("Assigned to me").tag(true)
-                        Text("All tickets").tag(false)
+                        Text("Assigned to Me").tag(true)
+                        Text("All Tickets").tag(false)
                     }
                     .pickerStyle(.segmented)
                     .listRowBackground(Color.clear)
@@ -72,7 +72,7 @@ struct TicketsView: View {
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) { filterMenu }
                 ToolbarItem(placement: .topBarTrailing) {
-                    Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Log a ticket")
+                    Button { showNew = true } label: { Image(systemName: "plus") }.accessibilityLabel("Log a Ticket")
                 }
             }
             .sheet(isPresented: $showNew) {
