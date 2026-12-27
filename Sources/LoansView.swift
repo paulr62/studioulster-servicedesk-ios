@@ -23,7 +23,7 @@ struct LoansView: View {
                     .listRowInsets(EdgeInsets())
 
                     if items.isEmpty && !loading && error == nil {
-                        ContentUnavailableView(scope == .mine ? "Nothing checked out to you" : "Nothing checked out",
+                        ContentUnavailableView(scope == .mine ? "Nothing Checked Out to You" : "Nothing Checked Out",
                                                systemImage: "shippingbox",
                                                description: Text("Scan an item to check it out."))
                     }
@@ -36,7 +36,7 @@ struct LoansView: View {
                         ForEach(results) { a in NavigationLink(value: AssetLink(id: a.id)) { AssetRow(asset: a) } }
                     }
                 }
-                if let error { Text(error).foregroundStyle(Brand.danger) }
+                if let error { Text(error).foregroundStyle(Color.red) }
             }
             .navigationTitle("On loan")
             .searchable(text: $search, prompt: "Find any asset")

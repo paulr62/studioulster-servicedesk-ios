@@ -9,52 +9,57 @@ struct HomeView: View {
     @State private var today = ""
     @State private var error: String?
     @State private var loaded = false
-    @State private var showNew = false
 
     var body: some View {
         NavigationStack {
             List {
                 Section {
                     VStack(alignment: .leading, spacing: 4) {
-                        Text("Hello, \(session.displayName)").font(.title2.weight(.semibold))
-                        Text(session.role + " · " + session.email).font(.footnote).foregroundStyle(.secondary)
+                        Text("Hello, \(session.displayName)")
+                            .font(.title2.bold())
+                        Text(session.role)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
                     }
-                    .padding(.vertical, 4)
-                    HStack {
-                        QuickButton(title: "Log a ticket", icon: "plus.bubble") { showNew = true }
-                        QuickButton(title: "Scan item", icon: "barcode.viewfinder") { router.tab = .scan }
-                    }
-                    .listRowInsets(EdgeInsets(top: 8, leading: 12, bottom: 8, trailing: 12))
+                    .accessibilityElement(children: .combine)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 4, trailing: 4))
                 }
 
                 if session.isAgent, !dashboard.isNull {
-                    Section("Service desk") {
-                        LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible()), GridItem(.flexible())], spacing: 10) {
-                            Metric(title: "Active", value: dashboard["active"].int)
-                            Metric(title: "P1 / P2", value: dashboard["critical"].int, alert: dashboard["critical"].int > 0)
-                            Metric(title: "Unassigned", value: dashboard["unassigned"].int, alert: dashboard["unassigned"].int > 0)
-                            Metric(title: "SLA breached", value: dashboard["breached"].int, alert: dashboard["breached"].int > 0)
-                            Metric(title: "Due soon", value: dashboard["atRisk"].int)
-                            Metric(title: "Approvals", value: dashboard["pendingApproval"].int)
+                    Section {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
+                            MetricTile(title: "Active", value: dashboard["active"].int, symbol: "tray.full.fill", tint: .blue)
+                            MetricTile(title: "P1 and P2", value: dashboard["critical"].int, symbol: "flame.fill", tint: .red)
+                            MetricTile(title: "Unassigned", value: dashboard["unassigned"].int, symbol: "person.crop.circle.badge.questionmark.fill", tint: .orange)
+                            MetricTile(title: "SLA Breached", value: dashboard["breached"].int, symbol: "exclamationmark.triangle.fill", tint: .red)
+                            MetricTile(title: "Due Soon", value: dashboard["atRisk"].int, symbol: "clock.fill", tint: .orange)
+                            MetricTile(title: "Approvals", value: dashboard["pendingApproval"].int, symbol: "checkmark.seal.fill", tint: .purple)
                         }
-                        .padding(.vertical, 4)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                    } header: {
+                        Text("Service Desk")
                     }
                 }
 
-                Section(session.isAgent ? "Assigned to me" : "My tickets") {
+                Section(session.isAgent ? "Assigned to Me" : "My Tickets") {
                     if !loaded && error == nil {
-                        ProgressView()
+                        ProgressView().frame(maxWidth: .infinity)
                     } else if tickets.isEmpty {
-                        Text(session.isAgent ? "Nothing assigned to you is open." : "You have no open tickets.").foregroundStyle(.secondary)
+                        Label(session.isAgent ? "Nothing assigned to you is open." : "You have no open tickets.",
+                              systemImage: "checkmark.circle")
+                            .foregroundStyle(.secondary)
                     }
                     ForEach(tickets) { t in
                         NavigationLink(value: t.id) { TicketRow(ticket: t) }
                     }
                 }
 
-                Section("Items I have out") {
+                Section("Items I Have Out") {
                     if loaded && loans.isEmpty {
-                        Text("Nothing checked out to you.").foregroundStyle(.secondary)
+                        Label("Nothing is checked out to you.", systemImage: "shippingbox")
+                            .foregroundStyle(.secondary)
                     }
                     ForEach(loans) { a in
                         NavigationLink(value: AssetLink(id: a.id)) { LoanRow(item: a, today: today, showHolder: false) }
@@ -62,7 +67,9 @@ struct HomeView: View {
                 }
 
                 if let error {
-                    Section { Text(error).foregroundStyle(Brand.danger) }
+                    Section {
+                        Label(error, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                    }
                 }
             }
             .navigationTitle("Service Desk")
@@ -70,7 +77,14 @@ struct HomeView: View {
             .navigationDestination(for: AssetLink.self) { AssetView(assetID: $0.id) }
             .refreshable { await load() }
             .task { if !loaded { await load() } }
-            .sheet(isPresented: $showNew) { NewTicketView { id in router.openTicket(id) } }
+            .toolbar {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { router.sheetNewTicket = true } label: {
+                        Label("Log a Ticket", systemImage: "plus")
+                    }
+                    .disabled(session.isAuditor)
+                }
+            }
         }
     }
 
@@ -96,56 +110,64 @@ struct HomeView: View {
 
 struct AssetLink: Hashable { let id: String }
 
-private struct QuickButton: View {
-    let title: String
-    let icon: String
-    let action: () -> Void
-    var body: some View {
-        Button(action: action) {
-            VStack(spacing: 6) {
-                Image(systemName: icon).font(.title2)
-                Text(title).font(.footnote.weight(.semibold))
-            }
-            .frame(maxWidth: .infinity, minHeight: 70)
-        }
-        .buttonStyle(.bordered)
-    }
-}
-
-private struct Metric: View {
+/// One number on the agent dashboard, in the style of the Reminders smart lists.
+private struct MetricTile: View {
     let title: String
     let value: Int
-    var alert = false
+    let symbol: String
+    let tint: Color
+
     var body: some View {
-        VStack(spacing: 2) {
-            Text("\(value)").font(.title2.weight(.bold)).foregroundStyle(alert ? Brand.danger : .primary)
-            Text(title).font(.caption2).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(alignment: .firstTextBaseline) {
+                Image(systemName: symbol)
+                    .font(.title3)
+                    .foregroundStyle(value > 0 ? tint : Color.secondary)
+                Spacer()
+                Text(value, format: .number)
+                    .font(.title.bold())
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            }
+            Text(title)
+                .font(.subheadline.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(2)
         }
-        .frame(maxWidth: .infinity, minHeight: 56)
-        .background(RoundedRectangle(cornerRadius: 10).fill(Color.secondary.opacity(0.12)))
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(value)")
     }
 }
 
 struct TicketRow: View {
     let ticket: JSON
     var body: some View {
-        VStack(alignment: .leading, spacing: 5) {
+        VStack(alignment: .leading, spacing: 6) {
             HStack(spacing: 6) {
-                Text(ticket["ticket_number"].text ?? ticket.id).font(.caption.monospaced()).foregroundStyle(.secondary)
-                Spacer()
+                Text(ticket["ticket_number"].text ?? ticket.id)
+                    .font(.caption.monospaced())
+                    .foregroundStyle(.secondary)
+                Spacer(minLength: 4)
                 SLABadge(sla: ticket["sla"])
                 PriorityBadge(priority: ticket["priority"].string)
             }
-            Text(ticket["title"].string).font(.body.weight(.medium)).lineLimit(2)
-            HStack {
-                Text(ticket["status"].string)
-                Text("·")
+            Text(ticket["title"].string)
+                .font(.headline)
+                .lineLimit(2)
+            HStack(spacing: 6) {
+                StatusLabel(status: ticket["status"].string)
+                Text("·").accessibilityHidden(true)
                 Text(ticket["type"].string)
-                Spacer()
+                Spacer(minLength: 4)
                 Text(Fmt.relative(ticket["updated"].text ?? ticket["created"].string))
             }
-            .font(.caption).foregroundStyle(.secondary)
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
+        .accessibilityElement(children: .combine)
     }
 }

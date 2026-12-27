@@ -47,19 +47,19 @@ struct TicketsView: View {
                         NavigationLink(value: t.id) { TicketRow(ticket: t) }
                     }
                 } else if !loading && error == nil {
-                    ContentUnavailableView("No tickets", systemImage: "tray",
+                    ContentUnavailableView("No Tickets", systemImage: "tray",
                                            description: Text(hideClosed ? "No open tickets match. Turn off “Hide closed” to see older ones." : "No tickets match."))
                 }
                 if hasMore {
                     Button {
                         Task { await load(reset: false) }
                     } label: {
-                        HStack { Spacer(); if loading { ProgressView() } else { Text("Load more") }; Spacer() }
+                        HStack { Spacer(); if loading { ProgressView() } else { Text("Load More") }; Spacer() }
                     }
                 } else if loading {
                     HStack { Spacer(); ProgressView(); Spacer() }
                 }
-                if let error { Text(error).foregroundStyle(Brand.danger) }
+                if let error { Text(error).foregroundStyle(Color.red) }
             }
             .navigationTitle("Tickets")
             .searchable(text: $search, prompt: "Title or ticket number")
@@ -86,7 +86,7 @@ struct TicketsView: View {
 
     private var filterMenu: some View {
         Menu {
-            Toggle("Hide closed", isOn: $hideClosed)
+            Toggle("Hide Closed", isOn: $hideClosed)
             Picker("Type", selection: $type) {
                 Text("Any type").tag("")
                 ForEach(session.ticketTypes, id: \.self) { Text($0).tag($0) }
@@ -100,7 +100,7 @@ struct TicketsView: View {
                 ForEach(statusOptions, id: \.self) { Text($0).tag($0) }
             }
             if !type.isEmpty || !priority.isEmpty || !status.isEmpty {
-                Button("Clear filters") { type = ""; priority = ""; status = "" }
+                Button("Clear Filters") { type = ""; priority = ""; status = "" }
             }
         } label: {
             Image(systemName: type.isEmpty && priority.isEmpty && status.isEmpty

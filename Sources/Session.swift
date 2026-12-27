@@ -28,7 +28,7 @@ final class AppSession: ObservableObject {
     var preferences: JSON { boot["preferences"] }
     var displayName: String {
         GIDSignIn.sharedInstance.currentUser?.profile?.givenName
-            ?? email.split(separator: "@").first.map { String($0).capitalized } ?? ""
+            ?? email.split(separator: "@").first?.split(separator: ".").first.map { String($0).capitalized } ?? ""
     }
 
     func statuses(for type: String) -> [String] { boot["workflows"][type].strings }
@@ -65,6 +65,18 @@ final class AppSession: ObservableObject {
     }
 
     func start() async {
+        #if SCREENSHOTS
+        if ScreenshotMode.isOn {
+            if ScreenshotMode.screen == "signin" {
+                phase = .signedOut
+            } else {
+                boot = MockData.boot
+                unreadNotices = 3
+                phase = .ready
+            }
+            return
+        }
+        #endif
         guard let clientID = Config.googleClientID else {
             phase = .failed("This build of the app is missing its Google sign-in settings. Contact IT.")
             return

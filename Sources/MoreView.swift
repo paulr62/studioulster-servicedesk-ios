@@ -13,21 +13,21 @@ struct MoreView: View {
                         HStack {
                             Label("Notifications", systemImage: "bell")
                             Spacer()
-                            if session.unreadNotices > 0 { Badge(text: "\(session.unreadNotices)", color: Brand.mint) }
+                            if session.unreadNotices > 0 { Badge(text: "\(session.unreadNotices)", color: Brand.accent) }
                         }
                     }
-                    NavigationLink { KnowledgeBaseView() } label: { Label("Knowledge base", systemImage: "book") }
+                    NavigationLink { KnowledgeBaseView() } label: { Label("Knowledge Base", systemImage: "book") }
                 }
                 Section {
                     NavigationLink { SettingsView() } label: { Label("Settings", systemImage: "gearshape") }
                     if let url = URL(string: session.deskURL), !session.deskURL.isEmpty {
-                        Link(destination: url) { Label("Open the full service desk", systemImage: "safari") }
+                        Link(destination: url) { Label("Open the Full Service Desk", systemImage: "safari") }
                     }
                 }
                 Section {
-                    LabeledContent("Signed in as", value: session.email)
+                    LabeledContent("Signed In As", value: session.email)
                     LabeledContent("Role", value: session.role)
-                    Button("Sign out", role: .destructive) { session.signOut() }
+                    Button("Sign Out", role: .destructive) { session.signOut() }
                 } footer: {
                     Text("Studio Ulster Service Desk \(Config.version) · server \(session.boot["version"].string)")
                 }
@@ -49,13 +49,13 @@ struct NotificationsView: View {
     var body: some View {
         List {
             if loaded && items.isEmpty && error == nil {
-                ContentUnavailableView("No notifications", systemImage: "bell.slash")
+                ContentUnavailableView("No Notifications", systemImage: "bell.slash")
             }
             ForEach(items) { n in
                 let unread = n["status"].string == "Unread"
                 Button { Task { await open(n) } } label: {
                     HStack(alignment: .top, spacing: 10) {
-                        Circle().fill(unread ? Brand.mint : Color.clear).frame(width: 8, height: 8).padding(.top, 6)
+                        Circle().fill(unread ? Brand.accent : Color.clear).frame(width: 8, height: 8).padding(.top, 6)
                         VStack(alignment: .leading, spacing: 3) {
                             Text(n["title"].string).font(unread ? .body.weight(.semibold) : .body).foregroundStyle(.primary)
                             Text(Fmt.relative(n["created"].string)).font(.caption).foregroundStyle(.secondary)
@@ -63,10 +63,10 @@ struct NotificationsView: View {
                     }
                 }
                 .swipeActions {
-                    if unread { Button("Mark read") { Task { await markRead(n) } }.tint(.blue) }
+                    if unread { Button("Mark Read") { Task { await markRead(n) } }.tint(.blue) }
                 }
             }
-            if let error { Text(error).foregroundStyle(Brand.danger) }
+            if let error { Text(error).foregroundStyle(Color.red) }
         }
         .navigationTitle("Notifications")
         .refreshable { await load() }
@@ -126,7 +126,7 @@ struct KnowledgeBaseView: View {
                 }
             }
         }
-        .navigationTitle("Knowledge base")
+        .navigationTitle("Knowledge Base")
         .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Describe the problem")
         .task(id: q) {
             let term = q.trimmingCharacters(in: .whitespaces)
@@ -148,9 +148,9 @@ struct SettingsView: View {
     var body: some View {
         Form {
             Section {
-                toggle("Push notifications", key: "push")
+                toggle("Push Notifications", key: "push")
                 if pushAllowed == false {
-                    Button("Allow notifications in iPhone Settings") {
+                    Button("Allow Notifications in Settings") {
                         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
                     }
                 }
@@ -161,16 +161,16 @@ struct SettingsView: View {
                         catch { toast = .error(error) }
                         busy = false
                     }
-                } label: { HStack { Text("Send a test notification"); if busy { Spacer(); ProgressView() } } }
+                } label: { HStack { Text("Send a Test Notification"); if busy { Spacer(); ProgressView() } } }
             } header: {
                 Text("This iPhone")
             } footer: {
                 Text("Ticket updates, SLA warnings and return reminders.")
             }
             Section("Email") {
-                toggle("Ticket status changes", key: "status")
-                toggle("Replies and notes", key: "notes")
-                toggle("Daily reminder digest", key: "digest")
+                toggle("Ticket Status Changes", key: "status")
+                toggle("Replies and Notes", key: "notes")
+                toggle("Daily Reminder Digest", key: "digest")
             }
         }
         .navigationTitle("Settings")

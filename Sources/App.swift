@@ -12,8 +12,6 @@ struct ServiceDeskApp: App {
             RootView()
                 .environmentObject(session)
                 .environmentObject(router)
-                .tint(Brand.mint)
-                .preferredColorScheme(.dark)
                 .onOpenURL { url in
                     if GIDSignIn.sharedInstance.handle(url) { return }
                     // Our own label links: …?asset=AST-… or …?ticket=…
@@ -34,25 +32,30 @@ struct RootView: View {
             case .starting, .loading:
                 ZStack {
                     Brand.navy.ignoresSafeArea()
-                    VStack(spacing: 24) {
-                        Image("Logo").resizable().scaledToFit().frame(width: 120)
-                        ProgressView()
+                    VStack(spacing: 28) {
+                        Image("Logo").resizable().scaledToFit().frame(width: 120).accessibilityHidden(true)
+                        ProgressView().controlSize(.large)
                     }
                 }
+                .environment(\.colorScheme, .dark)
+                .accessibilityLabel("Loading the service desk")
             case .signedOut:
                 SignInView()
             case .failed(let message):
                 ZStack {
                     Brand.navy.ignoresSafeArea()
                     ContentUnavailableView {
-                        Label("Service desk unavailable", systemImage: "wifi.exclamationmark")
+                        Label("Service Desk Unavailable", systemImage: "wifi.exclamationmark")
                     } description: {
                         Text(message)
                     } actions: {
-                        Button("Try again") { Task { await session.loadBoot() } }.buttonStyle(.borderedProminent)
-                        Button("Sign out", role: .destructive) { session.signOut() }
+                        Button("Try Again") { Task { await session.loadBoot() } }
+                            .primaryButtonStyle()
+                            .controlSize(.large)
+                        Button("Sign Out", role: .destructive) { session.signOut() }
                     }
                 }
+                .environment(\.colorScheme, .dark)
             case .ready:
                 MainTabs()
             }
@@ -68,36 +71,59 @@ struct SignInView: View {
     var body: some View {
         ZStack {
             Brand.navy.ignoresSafeArea()
-            VStack(spacing: 28) {
-                Spacer()
-                Image("Logo").resizable().scaledToFit().frame(width: 150)
-                VStack(spacing: 8) {
-                    Text("STUDIO ULSTER").font(.subheadline.weight(.bold)).tracking(3)
-                    Text("Service Desk").font(.largeTitle.weight(.semibold))
+            VStack(spacing: 0) {
+                Spacer(minLength: 40)
+                Image("Logo")
+                    .resizable()
+                    .scaledToFit()
+                    .frame(maxWidth: 140)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 32)
+                VStack(spacing: 10) {
+                    Text("Studio Ulster")
+                        .font(.subheadline.weight(.semibold))
+                        .textCase(.uppercase)
+                        .tracking(2.5)
+                        .foregroundStyle(.secondary)
+                    Text("Service Desk")
+                        .font(.largeTitle.bold())
                     Text("Log and track IT tickets, and check equipment in and out.")
-                        .font(.callout).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
                 }
-                Spacer()
-                if let error = session.signInError {
-                    Text(error).font(.callout).foregroundStyle(Brand.danger).multilineTextAlignment(.center)
-                }
-                Button {
-                    busy = true
-                    Task { await session.signIn(); busy = false }
-                } label: {
-                    HStack {
-                        if busy { ProgressView().tint(.black) }
-                        Text("Sign in with Google").fontWeight(.semibold)
+                .accessibilityElement(children: .combine)
+                Spacer(minLength: 40)
+                VStack(spacing: 14) {
+                    if let error = session.signInError {
+                        Label(error, systemImage: "exclamationmark.circle.fill")
+                            .font(.callout)
+                            .foregroundStyle(.red)
+                            .multilineTextAlignment(.center)
                     }
-                    .frame(maxWidth: .infinity, minHeight: 50)
+                    Button {
+                        busy = true
+                        Task { await session.signIn(); busy = false }
+                    } label: {
+                        HStack(spacing: 10) {
+                            if busy { ProgressView().tint(Brand.onAccent) }
+                            Text(busy ? "Signing In…" : "Sign In with Google").fontWeight(.semibold)
+                        }
+                        .frame(maxWidth: .infinity)
+                    }
+                    .primaryButtonStyle()
+                    .controlSize(.large)
+                    .disabled(busy)
+                    Text("Use your @studioulster.com account.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
                 }
-                .buttonStyle(.borderedProminent)
-                .foregroundStyle(.black)
-                .disabled(busy)
-                Text("Use your @studioulster.com account.").font(.footnote).foregroundStyle(.secondary)
             }
-            .padding(28)
+            .padding(.horizontal, 28)
+            .padding(.bottom, 12)
+            .frame(maxWidth: 520)
         }
+        .environment(\.colorScheme, .dark)
     }
 }
 
@@ -118,6 +144,14 @@ struct MainTabs: View {
             MoreView().tag(Router.Tab.more)
                 .tabItem { Label("More", systemImage: "ellipsis.circle") }
                 .badge(session.unreadNotices)
+        }
+        .minimizingTabBar()
+        #if SCREENSHOTS
+        .task { ScreenshotMode.route(router) }
+        #endif
+        .sheet(isPresented: $router.sheetNewTicket) {
+            NewTicketView { id in router.openTicket(id) }
+                .environmentObject(session)
         }
         .sheet(item: Binding(get: { router.sheetTicket.map(SheetID.init) }, set: { router.sheetTicket = $0?.id })) { item in
             NavigationStack {

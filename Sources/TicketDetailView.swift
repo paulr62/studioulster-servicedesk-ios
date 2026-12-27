@@ -35,6 +35,15 @@ struct TicketDetailView: View {
         }
         .navigationTitle(ticket["ticket_number"].text ?? "Ticket")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if session.isAgent && ticket["canEdit"].bool {
+                ToolbarItem(placement: .primaryAction) {
+                    Button { showEdit = true } label: {
+                        Label("Update Ticket", systemImage: "slider.horizontal.3")
+                    }
+                }
+            }
+        }
         .task { if ticket.isNull { await load() } }
         .refreshable { await load() }
         .toastAlert($toast)
@@ -44,9 +53,11 @@ struct TicketDetailView: View {
         }
         .sheet(isPresented: $showRate) {
             RateView(ticketID: ticketID) { Task { await load() } }
+                .presentationDetents([.medium, .large])
         }
         .sheet(item: Binding(get: { showApprove.map(SheetID.init) }, set: { showApprove = $0?.id })) { d in
             ApproveView(ticket: ticket, decision: d.id) { updated in ticket = updated }
+                .presentationDetents([.medium, .large])
         }
         .fileImporter(isPresented: $showFiles, allowedContentTypes: [.item], allowsMultipleSelection: false) { result in
             if case .success(let urls) = result, let url = urls.first { Task { await uploadFile(url) } }
@@ -63,26 +74,41 @@ struct TicketDetailView: View {
     private var content: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text(ticket["title"].string).font(.title3.weight(.semibold))
+                VStack(alignment: .leading, spacing: 10) {
+                    Text(ticket["title"].string)
+                        .font(.title2.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                    let status = StatusLabel(status: ticket["status"].string)
                     HStack(spacing: 6) {
-                        Badge(text: ticket["status"].string, color: Brand.mint)
+                        Badge(text: ticket["status"].string, color: status.color)
                         PriorityBadge(priority: ticket["priority"].string)
                         SLABadge(sla: ticket["sla"])
                     }
                 }
-                .padding(.vertical, 4)
-                if ticket["canApprove"].bool {
-                    HStack {
-                        Button("Approve") { showApprove = "Approved" }.buttonStyle(.borderedProminent)
-                        Button("Reject", role: .destructive) { showApprove = "Rejected" }.buttonStyle(.bordered)
+                .padding(.vertical, 6)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+            }
+
+            if ticket["canApprove"].bool || (ticket["canRate"].bool && ticket["satisfaction"].isNull) {
+                Section {
+                    if ticket["canApprove"].bool {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label("This change is waiting for your approval.", systemImage: "checkmark.seal")
+                                .font(.subheadline)
+                            HStack(spacing: 12) {
+                                Button { showApprove = "Approved" } label: { Text("Approve").frame(maxWidth: .infinity) }
+                                    .primaryButtonStyle()
+                                Button(role: .destructive) { showApprove = "Rejected" } label: { Text("Reject").frame(maxWidth: .infinity) }
+                                    .secondaryButtonStyle()
+                            }
+                            .controlSize(.large)
+                        }
+                        .padding(.vertical, 4)
                     }
-                }
-                if ticket["canRate"].bool && ticket["satisfaction"].isNull {
-                    Button { showRate = true } label: { Label("Rate how this was handled", systemImage: "hand.thumbsup") }
-                }
-                if session.isAgent && ticket["canEdit"].bool {
-                    Button { showEdit = true } label: { Label("Update status, priority or assignee", systemImage: "slider.horizontal.3") }
+                    if ticket["canRate"].bool && ticket["satisfaction"].isNull {
+                        Button { showRate = true } label: { Label("Rate How This Was Handled", systemImage: "hand.thumbsup") }
+                    }
                 }
             }
 
@@ -92,11 +118,11 @@ struct TicketDetailView: View {
                 field("Requester", ticket["requester_email"].text ?? ticket["creator_email"].string)
                 field("Created", Fmt.dateTime(ticket["created"].string))
                 field("Updated", Fmt.dateTime(ticket["updated"].string))
-                if let due = ticket["sla"]["due"].text { field("Resolution due", Fmt.dateTime(due)) }
+                if let due = ticket["sla"]["due"].text { field("Resolution Due", Fmt.dateTime(due)) }
                 field("Domain", ticket["domain"].string)
-                field("Production impact", ticket["shoot_impact"].string)
+                field("Production Impact", ticket["shoot_impact"].string)
                 field("Production", ticket["production"].string)
-                field("Stage / location", ticket["stage"].string)
+                field("Stage / Location", ticket["stage"].string)
                 if let asset = ticket["asset_id"].text {
                     NavigationLink(value: AssetLink(id: asset)) { LabeledContent("Asset", value: asset) }
                 }
@@ -135,26 +161,26 @@ struct TicketDetailView: View {
                 }
                 if !session.isAuditor {
                     PhotosPicker(selection: $photoItems, maxSelectionCount: 5, matching: .images) {
-                        Label("Add photos", systemImage: "photo.on.rectangle")
+                        Label("Add Photos", systemImage: "photo.on.rectangle")
                     }
-                    Button { showFiles = true } label: { Label("Add a file", systemImage: "paperclip") }
+                    Button { showFiles = true } label: { Label("Add a File", systemImage: "paperclip") }
                 }
             } header: {
                 HStack { Text("Attachments"); if busy { Spacer(); ProgressView() } }
             }
 
             if !children.isEmpty {
-                Section("Linked tickets") {
+                Section("Linked Tickets") {
                     ForEach(children) { c in NavigationLink(value: c.id) { TicketRow(ticket: c) } }
                 }
             }
 
             if !session.isAuditor {
-                Section(session.isAgent ? "Reply or add a note" : "Reply") {
+                Section(session.isAgent ? "Reply or Add a Note" : "Reply") {
                     TextField(internalNote ? "Internal note (agents only)" : "Write a reply", text: $reply, axis: .vertical)
                         .lineLimit(3...10)
                     if session.isAgent {
-                        Toggle("Internal note", isOn: $internalNote)
+                        Toggle("Internal Note", isOn: $internalNote)
                         Stepper(value: $hours, in: 0...24, step: 0.25) {
                             Text(hours == 0 ? "No time logged" : "Log \(hours.formatted()) hours")
                         }
@@ -162,7 +188,7 @@ struct TicketDetailView: View {
                     Button {
                         Task { await sendReply() }
                     } label: {
-                        HStack { Spacer(); if busy { ProgressView() } else { Text(internalNote ? "Add internal note" : "Send reply").bold() }; Spacer() }
+                        HStack { Spacer(); if busy { ProgressView() } else { Text(internalNote ? "Add Internal Note" : "Send Reply").bold() }; Spacer() }
                     }
                     .disabled(busy || reply.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
                 }
@@ -170,18 +196,26 @@ struct TicketDetailView: View {
 
             Section("Activity") {
                 ForEach(Array(ticket["timeline"].array.reversed().enumerated()), id: \.offset) { _, e in
-                    VStack(alignment: .leading, spacing: 4) {
-                        HStack {
-                            Text(e["author_email"].string == "automation" ? "Service desk" : session.assigneeName(e["author_email"].string))
-                                .font(.caption.weight(.semibold))
-                            if e["isInternal"].bool { Badge(text: "Internal", color: .orange) }
-                            Spacer()
-                            Text(Fmt.dateTime(e["t"].string)).font(.caption2).foregroundStyle(.secondary)
+                    let automated = e["author_email"].string == "automation"
+                    let name = automated ? "Service Desk" : session.assigneeName(e["author_email"].string)
+                    HStack(alignment: .top, spacing: 10) {
+                        Avatar(name: name, automated: automated)
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                                Text(name).font(.subheadline.weight(.semibold))
+                                if e["isInternal"].bool { Badge(text: "Internal", systemImage: "lock.fill", color: .orange) }
+                                Spacer(minLength: 4)
+                                Text(Fmt.relative(e["t"].string)).font(.caption).foregroundStyle(.secondary)
+                            }
+                            Text(e["txt"].string)
+                                .font(automated ? .subheadline : .body)
+                                .foregroundStyle(automated ? .secondary : .primary)
+                                .textSelection(.enabled)
                         }
-                        Text(e["txt"].string).font(.callout).textSelection(.enabled)
                     }
-                    .padding(.vertical, 2)
+                    .padding(.vertical, 3)
                     .listRowBackground(e["isInternal"].bool ? Color.orange.opacity(0.08) : nil)
+                    .accessibilityElement(children: .combine)
                 }
             }
         }
@@ -332,12 +366,12 @@ struct TicketEditView: View {
                         Text(assignee).tag(assignee)
                     }
                 }
-                Button("Assign to me") { assignee = session.email }
+                Button("Assign to Me") { assignee = session.email }
                 Section("Resolution") {
                     TextField("What was done to fix it", text: $resolution, axis: .vertical).lineLimit(3...8)
                 }
             }
-            .navigationTitle("Update ticket")
+            .navigationTitle("Update Ticket")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -402,7 +436,7 @@ struct ApproveView: View {
                     TextField("Required", text: $reason, axis: .vertical).lineLimit(3...8)
                 }
             }
-            .navigationTitle(decision == "Approved" ? "Approve change" : "Reject change")
+            .navigationTitle(decision == "Approved" ? "Approve Change" : "Reject Change")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -444,18 +478,18 @@ struct RateView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("How did we do?") {
+                Section("How Did We Do?") {
                     HStack(spacing: 16) {
                         choice("up", "👍", "Good")
                         choice("down", "👎", "Not good")
                     }
                     .padding(.vertical, 6)
                 }
-                Section("Comment (optional)") {
+                Section("Comment (Optional)") {
                     TextField("Anything we should know?", text: $comment, axis: .vertical).lineLimit(2...6)
                 }
             }
-            .navigationTitle("Rate this ticket")
+            .navigationTitle("Rate This Ticket")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -471,7 +505,7 @@ struct RateView: View {
         Button { rating = value } label: {
             VStack { Text(emoji).font(.largeTitle); Text(label).font(.footnote) }
                 .frame(maxWidth: .infinity, minHeight: 80)
-                .background(RoundedRectangle(cornerRadius: 12).stroke(rating == value ? Brand.mint : Color.secondary.opacity(0.4), lineWidth: 2))
+                .background(RoundedRectangle(cornerRadius: 12).stroke(rating == value ? Brand.accent : Color.secondary.opacity(0.4), lineWidth: 2))
         }
         .buttonStyle(.plain)
     }
@@ -486,5 +520,30 @@ struct RateView: View {
         } catch {
             toast = .error(error)
         }
+    }
+}
+
+/// Initials in a circle for people, a gear for the service desk's own updates.
+struct Avatar: View {
+    let name: String
+    var automated = false
+    @ScaledMetric(relativeTo: .subheadline) private var size: CGFloat = 30
+
+    private var initials: String {
+        let words = name.split(whereSeparator: { $0 == " " || $0 == "." || $0 == "@" })
+        return words.prefix(2).compactMap { $0.first.map(String.init) }.joined().uppercased()
+    }
+
+    var body: some View {
+        ZStack {
+            Circle().fill(automated ? Color.secondary.opacity(0.18) : Brand.accent.opacity(0.18))
+            if automated {
+                Image(systemName: "gearshape.fill").font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text(initials).font(.caption.weight(.semibold)).foregroundStyle(Brand.accent)
+            }
+        }
+        .frame(width: size, height: size)
+        .accessibilityHidden(true)
     }
 }

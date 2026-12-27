@@ -38,7 +38,7 @@ struct NewTicketView: View {
                 }
 
                 if !suggestions.isEmpty {
-                    Section("These articles might help") {
+                    Section("These Articles Might Help") {
                         ForEach(suggestions) { k in
                             DisclosureGroup(k["title"].string) {
                                 if let s = k["symptoms"].text { Text(s).font(.footnote).foregroundStyle(.secondary) }
@@ -72,7 +72,7 @@ struct NewTicketView: View {
                 }
 
                 if session.isAgent {
-                    Section("Service desk") {
+                    Section("Service Desk") {
                         Picker("Priority", selection: $priority) { ForEach(session.priorities, id: \.self) { Text($0).tag($0) } }
                         Picker("Assignee", selection: $assignee) {
                             Text("Unassigned").tag("Unassigned")
@@ -86,7 +86,7 @@ struct NewTicketView: View {
                     Section("Asset") { Text(assetName.isEmpty ? asset : assetName) }
                 }
             }
-            .navigationTitle("Log a ticket")
+            .navigationTitle("Log a Ticket")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
@@ -170,7 +170,7 @@ struct ReferencePicker: View {
     var body: some View {
         NavigationStack {
             List {
-                if let error { Text(error).foregroundStyle(Brand.danger) }
+                if let error { Text(error).foregroundStyle(Color.red) }
                 ForEach(items) { i in
                     Button {
                         onPick(i.id, i["label"].string)

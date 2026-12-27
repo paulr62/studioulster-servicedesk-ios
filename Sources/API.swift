@@ -47,6 +47,9 @@ final class API {
     }
 
     func callArgs(_ fn: String, _ args: [JSON]) async throws -> JSON {
+        #if SCREENSHOTS
+        if ScreenshotMode.isOn { return MockData.respond(fn, args) }
+        #endif
         guard let url = Config.apiURL else {
             throw APIError(message: "This build of the app has not been set up with the service desk address. Contact IT.")
         }

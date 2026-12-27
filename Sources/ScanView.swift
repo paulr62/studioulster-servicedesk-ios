@@ -11,17 +11,28 @@ struct ScanView: View {
     @State private var toast: Toast?
     @State private var recent: [JSON] = []
     @State private var linkCode: String?
+    @Environment(\.dynamicTypeSize) private var dynamicTypeSize
+
+    /// Side by side normally; stacked at the largest text sizes so the labels never squash.
+    private var entryLayout: AnyLayout {
+        dynamicTypeSize.isAccessibilitySize ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(spacing: 12))
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
             List {
                 Section {
-                    HStack(spacing: 12) {
-                        BigButton(title: "Scan barcode\nor QR code", icon: "barcode.viewfinder") { showScanner = true }
-                        BigButton(title: "Tap\nNFC tag", icon: "wave.3.right") { Task { await readNFC() } }
-                            .disabled(!NFCManager.isAvailable)
+                    entryLayout {
+                        BigButton(title: "Scan Code", subtitle: "Barcode or QR label", icon: "barcode.viewfinder") { showScanner = true }
+                        BigButton(title: "Tap Tag", subtitle: NFCManager.isAvailable ? "NFC sticker" : "Not available", icon: "wave.3.right") {
+                            Task { await readNFC() }
+                        }
+                        .disabled(!NFCManager.isAvailable)
                     }
-                    .listRowInsets(EdgeInsets(top: 10, leading: 12, bottom: 10, trailing: 12))
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+                Section {
                     HStack {
                         TextField("Or type an asset ID, serial or code", text: $manual)
                             .textInputAutocapitalization(.characters)
@@ -39,7 +50,7 @@ struct ScanView: View {
                 if !result.isNull { resultSection }
 
                 if !recent.isEmpty {
-                    Section("Recently scanned") {
+                    Section("Recently Scanned") {
                         ForEach(recent) { a in
                             NavigationLink(value: AssetLink(id: a.id)) { AssetRow(asset: a) }
                         }
@@ -71,7 +82,7 @@ struct ScanView: View {
         let locations = result["locations"].array
         let code = result["code"].string
         if assets.isEmpty && locations.isEmpty {
-            Section("Not recognised") {
+            Section("Not Recognised") {
                 Text("Nothing is linked to “\(code)” yet.").font(.callout)
                 if session.canLinkCodes {
                     Button { linkCode = code } label: { Label("Link this code to an asset", systemImage: "link.badge.plus") }
@@ -82,12 +93,12 @@ struct ScanView: View {
             }
         } else {
             if !assets.isEmpty {
-                Section(assets.count == 1 ? "Found" : "Several items match “\(code)”") {
+                Section(assets.count == 1 ? "Found" : "Several Items Match “\(code)”") {
                     ForEach(assets) { a in NavigationLink(value: AssetLink(id: a.id)) { AssetRow(asset: a) } }
                 }
             }
             if !locations.isEmpty {
-                Section("Location label") {
+                Section("Location Label") {
                     ForEach(locations) { l in
                         Label(l["name"].string, systemImage: "mappin.and.ellipse")
                     }
@@ -136,19 +147,33 @@ struct ScanView: View {
     }
 }
 
+/// One of the two large ways in on the Scan tab.
 private struct BigButton: View {
     let title: String
+    let subtitle: String
     let icon: String
     let action: () -> Void
+    @Environment(\.isEnabled) private var isEnabled
+
     var body: some View {
         Button(action: action) {
-            VStack(spacing: 10) {
-                Image(systemName: icon).font(.system(size: 34))
-                Text(title).font(.footnote.weight(.semibold)).multilineTextAlignment(.center)
+            VStack(alignment: .leading, spacing: 10) {
+                Image(systemName: icon)
+                    .font(.largeTitle)
+                    .foregroundStyle(isEnabled ? Brand.accent : Color.secondary)
+                    .accessibilityHidden(true)
+                Spacer(minLength: 0)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline).foregroundStyle(.primary)
+                    Text(subtitle).font(.subheadline).foregroundStyle(.secondary)
+                }
             }
-            .frame(maxWidth: .infinity, minHeight: 120)
+            .padding(16)
+            .frame(maxWidth: .infinity, minHeight: 130, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
         }
-        .buttonStyle(.bordered)
+        .buttonStyle(.plain)
     }
 }
 
@@ -201,7 +226,7 @@ struct LinkUnknownCodeView: View {
                 }
             }
             .searchable(text: $q, placement: .navigationBarDrawer(displayMode: .always), prompt: "Description, asset ID or serial")
-            .navigationTitle("Link code")
+            .navigationTitle("Link Code")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } } }
             .task(id: q) {

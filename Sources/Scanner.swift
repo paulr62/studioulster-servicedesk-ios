@@ -70,7 +70,7 @@ struct ScannerSheet: View {
                     }
                     .ignoresSafeArea(edges: .bottom)
                 } else {
-                    ContentUnavailableView("Camera unavailable", systemImage: "camera.badge.ellipsis",
+                    ContentUnavailableView("Camera Unavailable", systemImage: "camera.badge.ellipsis",
                                            description: Text("Allow camera access for Service Desk in Settings, or type the code instead."))
                 }
             }

@@ -86,7 +86,30 @@ final class Router: ObservableObject {
     @Published var tab: Tab = .home
     @Published var sheetTicket: String?
     @Published var sheetAsset: String?
+    @Published var sheetNewTicket = false
 
-    func openTicket(_ id: String) { sheetAsset = nil; sheetTicket = id }
-    func openAsset(_ id: String) { sheetTicket = nil; sheetAsset = id }
+    /// Opens a ticket in a sheet. If another sheet is closing, waits for it so the two don't collide.
+    func openTicket(_ id: String) {
+        let wait = sheetNewTicket || sheetAsset != nil || sheetTicket != nil
+        sheetAsset = nil
+        sheetNewTicket = false
+        sheetTicket = nil
+        if wait {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.sheetTicket = id }
+        } else {
+            sheetTicket = id
+        }
+    }
+
+    func openAsset(_ id: String) {
+        let wait = sheetNewTicket || sheetTicket != nil || sheetAsset != nil
+        sheetTicket = nil
+        sheetNewTicket = false
+        sheetAsset = nil
+        if wait {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { self.sheetAsset = id }
+        } else {
+            sheetAsset = id
+        }
+    }
 }

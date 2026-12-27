@@ -49,35 +49,56 @@ struct AssetView: View {
     private var content: some View {
         List {
             Section {
-                VStack(alignment: .leading, spacing: 6) {
-                    Text(asset["description"].text ?? assetID).font(.title3.weight(.semibold))
-                    Text(custodySummary(custody, fallback: asset["location"].string))
-                        .font(.callout)
-                        .foregroundStyle(isOut ? (overdue ? Brand.danger : Brand.mint) : .secondary)
-                    if isOut, let since = custody["out_at"].text {
-                        Text("Since " + Fmt.dateTime(since)).font(.caption).foregroundStyle(.secondary)
-                    }
-                    if isOut, let p = custody["production_name"].text {
-                        Text("For " + p).font(.caption).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 8) {
+                    Text(asset["description"].text ?? assetID)
+                        .font(.title2.bold())
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 6) {
+                        if isOut {
+                            Badge(text: overdue ? "Overdue" : "Checked Out",
+                                  systemImage: overdue ? "exclamationmark.triangle.fill" : "arrow.up.forward.circle.fill",
+                                  color: overdue ? .red : .orange)
+                        } else if custody["state"].string == "In" {
+                            Badge(text: "Available", systemImage: "checkmark.circle.fill", color: .green)
+                        }
+                        Text(asset.id).font(.caption.monospaced()).foregroundStyle(.secondary)
                     }
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 6)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets(top: 0, leading: 4, bottom: 0, trailing: 4))
+            }
+
+            Section {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(custodySummary(custody, fallback: asset["location"].string))
+                        .font(.body.weight(.medium))
+                    if isOut, let since = custody["out_at"].text {
+                        Text("Since " + Fmt.dateTime(since)).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                    if isOut, let p = custody["production_name"].text {
+                        Text("For " + p).font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 2)
 
                 if data["canCustody"].bool {
                     if asset["status"].string == "Retired" {
-                        Text("This asset is retired.").foregroundStyle(.secondary)
+                        Label("This asset is retired.", systemImage: "archivebox").foregroundStyle(.secondary)
                     } else if isMine {
-                        actionButton("Return it", icon: "arrow.uturn.backward.circle.fill", prominent: true) { form = .checkIn }
-                        actionButton("Move it (change location or date)", icon: "arrow.left.arrow.right") { form = .checkOut }
+                        primaryAction("Return It", icon: "arrow.uturn.backward") { form = .checkIn }
+                        Button { form = .checkOut } label: { Label("Change Location or Return Date", systemImage: "arrow.left.arrow.right") }
                     } else if isOut {
-                        actionButton("Return it on their behalf", icon: "arrow.uturn.backward.circle", prominent: true) { form = .checkIn }
-                        actionButton("Take it over (check out to me)", icon: "person.crop.circle.badge.plus") { form = .takeOver }
+                        primaryAction("Return It for Them", icon: "arrow.uturn.backward") { form = .checkIn }
+                        Button { form = .takeOver } label: { Label("Take It Over", systemImage: "person.crop.circle.badge.plus") }
                     } else {
-                        actionButton("Check out to me", icon: "arrow.up.forward.circle.fill", prominent: true) { form = .checkOut }
+                        primaryAction("Check Out to Me", icon: "arrow.up.forward") { form = .checkOut }
                     }
                 }
-                Button { showTicket = true } label: { Label("Report a problem with this item", systemImage: "exclamationmark.bubble") }
+                Button { showTicket = true } label: { Label("Report a Problem", systemImage: "exclamationmark.bubble") }
                     .disabled(session.isAuditor)
+            } header: {
+                Text("Custody")
             }
 
             Section("Details") {
@@ -105,10 +126,10 @@ struct AssetView: View {
                     }
                 }
                 if data["canLink"].bool {
-                    Button { showScanner = true } label: { Label("Link a barcode or QR code", systemImage: "barcode.viewfinder") }
+                    Button { showScanner = true } label: { Label("Link a Barcode or QR Code", systemImage: "barcode.viewfinder") }
                     if NFCManager.isAvailable {
-                        Button { Task { await writeTag() } } label: { Label("Write an NFC sticker for this item", systemImage: "wave.3.right.circle") }
-                        Button { Task { await linkExistingTag() } } label: { Label("Link an existing NFC tag", systemImage: "link") }
+                        Button { Task { await writeTag() } } label: { Label("Write an NFC Sticker", systemImage: "wave.3.right.circle") }
+                        Button { Task { await linkExistingTag() } } label: { Label("Link an Existing NFC Tag", systemImage: "link") }
                     }
                 }
             } header: {
@@ -157,12 +178,15 @@ struct AssetView: View {
         if !value.isEmpty { LabeledContent(label, value: value) }
     }
 
-    private func actionButton(_ title: String, icon: String, prominent: Bool = false, action: @escaping () -> Void) -> some View {
+    private func primaryAction(_ title: String, icon: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Label(title, systemImage: icon).frame(maxWidth: .infinity, minHeight: 36, alignment: .leading)
+            Label(title, systemImage: icon)
+                .fontWeight(.semibold)
+                .frame(maxWidth: .infinity)
         }
-        .buttonStyle(.borderless)
-        .font(prominent ? .body.weight(.semibold) : .body)
+        .primaryButtonStyle()
+        .controlSize(.large)
+        .listRowInsets(EdgeInsets(top: 10, leading: 16, bottom: 10, trailing: 16))
     }
 
     private func load() async {
@@ -284,14 +308,14 @@ struct CustodyForm: View {
                     }
                 }
                 if mode != .checkIn {
-                    Section("Production (optional)") {
+                    Section("Production (Optional)") {
                         Picker("Production", selection: $productionID) {
                             Text("None").tag("")
                             ForEach(productions) { p in Text(p["title"].string).tag(p.id) }
                         }
                     }
                     Section {
-                        Toggle("Return by a date", isOn: $hasDue)
+                        Toggle("Return by a Date", isOn: $hasDue)
                         if hasDue {
                             DatePicker("Due back", selection: $due, in: Date()...(Calendar.current.date(byAdding: .year, value: 1, to: Date()) ?? Date()),
                                        displayedComponents: .date)
@@ -300,10 +324,10 @@ struct CustodyForm: View {
                         if hasDue { Text("You'll get a reminder on the day and each day it's overdue.") }
                     }
                 }
-                Section("Note (optional)") {
+                Section("Note (Optional)") {
                     TextField("Anything worth recording", text: $note, axis: .vertical).lineLimit(1...4)
                 }
-                if let loadError { Section { Text(loadError).foregroundStyle(Brand.danger) } }
+                if let loadError { Section { Text(loadError).foregroundStyle(Color.red) } }
             }
             .navigationTitle(title)
             .navigationBarTitleDisplayMode(.inline)
