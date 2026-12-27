@@ -48,6 +48,11 @@ struct TicketDetailView: View {
         .refreshable { await load() }
         .toastAlert($toast)
         .quickLookPreview($previewURL)
+        .onChange(of: previewURL) { old, new in
+            // Delete the downloaded copy as soon as the preview closes.
+            if let old, new == nil { AttachmentFiles.remove(old) }
+        }
+        .onDisappear { if let previewURL { AttachmentFiles.remove(previewURL) } }
         .sheet(isPresented: $showEdit) {
             TicketEditView(ticket: ticket) { updated in ticket = updated }
         }
@@ -312,7 +317,12 @@ struct TicketDetailView: View {
     }
 
     private func open(_ a: JSON) async {
-        if let link = a["url"].text, let url = URL(string: link) {
+        if let link = a["url"].text {
+            // Only open web links: ticket data must not be able to launch other apps or URL schemes.
+            guard let url = URL(string: link), url.scheme?.lowercased() == "https" else {
+                toast = Toast(title: "Link Not Opened", message: "Only secure web links (https) can be opened from a ticket.")
+                return
+            }
             _ = await UIApplication.shared.open(url)
             return
         }
@@ -321,8 +331,7 @@ struct TicketDetailView: View {
         do {
             let r = try await API.shared.call("downloadTicketFile", .string(ticketID), a["file_id"])
             guard let data = Data(base64Encoded: r["data"].string) else { throw APIError(message: "The file could not be read.") }
-            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString, isDirectory: true)
-            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            let dir = try AttachmentFiles.newFolder()
             let safe = r["filename"].string.replacingOccurrences(of: "/", with: "_")
             let file = dir.appendingPathComponent(safe.isEmpty ? "attachment" : safe)
             try data.write(to: file, options: .completeFileProtection)
@@ -545,5 +554,32 @@ struct Avatar: View {
         }
         .frame(width: size, height: size)
         .accessibilityHidden(true)
+    }
+}
+
+/// Downloaded attachments live in their own temporary folders and are deleted after viewing
+/// (and any leftovers at the next launch).
+enum AttachmentFiles {
+    private static let prefix = "attachment-"
+
+    static func newFolder() throws -> URL {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(prefix + UUID().uuidString, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true,
+                                                attributes: [.protectionKey: FileProtectionType.complete])
+        return dir
+    }
+
+    static func remove(_ file: URL) {
+        let dir = file.deletingLastPathComponent()
+        guard dir.lastPathComponent.hasPrefix(prefix) else { return }
+        try? FileManager.default.removeItem(at: dir)
+    }
+
+    static func removeAll() {
+        let tmp = FileManager.default.temporaryDirectory
+        let items = (try? FileManager.default.contentsOfDirectory(at: tmp, includingPropertiesForKeys: nil)) ?? []
+        for item in items where item.lastPathComponent.hasPrefix(prefix) {
+            try? FileManager.default.removeItem(at: item)
+        }
     }
 }

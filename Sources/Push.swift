@@ -39,8 +39,8 @@ final class PushManager {
         Task { _ = try? await API.shared.call("registerPushDevice", .string(hex), .string(environment)) }
     }
 
-    func signOut() {
-        if let token { Task { _ = try? await API.shared.call("unregisterPushDevice", .string(token)) } }
+    /// Forgets the registration on sign-out (the session unregisters the token with the server).
+    func reset() {
         started = false
     }
 }
@@ -49,6 +49,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        AttachmentFiles.removeAll()
         return true
     }
 
@@ -57,7 +58,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     }
 
     func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        #if DEBUG
         print("Push registration failed: \(error.localizedDescription)")
+        #endif
     }
 
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,

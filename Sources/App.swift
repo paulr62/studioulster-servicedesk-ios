@@ -25,6 +25,7 @@ struct ServiceDeskApp: App {
 
 struct RootView: View {
     @EnvironmentObject private var session: AppSession
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some View {
         ZStack {
@@ -61,6 +62,16 @@ struct RootView: View {
             }
         }
         .task { await session.start() }
+        .overlay {
+            // Hide ticket and asset details from the app switcher snapshot.
+            if scenePhase != .active, case .ready = session.phase {
+                ZStack {
+                    Brand.navy.ignoresSafeArea()
+                    Image("Logo").resizable().scaledToFit().frame(width: 120)
+                }
+                .accessibilityHidden(true)
+            }
+        }
     }
 }
 
@@ -113,7 +124,7 @@ struct SignInView: View {
                     }
                     .primaryButtonStyle()
                     .controlSize(.large)
-                    .disabled(busy)
+                    .disabled(busy || session.signingOut)
                     Text("Use your @studioulster.com account.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)

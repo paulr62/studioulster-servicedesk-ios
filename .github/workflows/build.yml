@@ -8,19 +8,26 @@ on:
     # A fresh TestFlight build on the 1st of each month, so installed copies never reach the 90-day expiry.
     - cron: '23 4 1 * *'
 
+# The token is read-only unless a job asks for more (only the screenshot job writes, to its own branch).
+permissions:
+  contents: read
+
 jobs:
   check:
     # Every push: make sure it compiles. Nothing is signed or uploaded.
     if: github.event_name == 'push'
     runs-on: macos-15-intel
     steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: ./scripts/install-xcodegen.sh
       - name: Compile
         run: |
-          brew install xcodegen
           xcodegen generate
           if ! xcodebuild -project ServiceDesk.xcodeproj -scheme ServiceDesk -configuration Release \
               -destination 'generic/platform=iOS' -derivedDataPath build CODE_SIGNING_ALLOWED=NO build > build.log 2>&1; then
@@ -39,13 +46,16 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: maxim-lobanov/setup-xcode@v1
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
+      - name: Install XcodeGen
+        run: ./scripts/install-xcodegen.sh
       - name: Build for the simulator with sample data
         run: |
-          brew install xcodegen
           xcodegen generate
           xcodebuild -resolvePackageDependencies -project ServiceDesk.xcodeproj -scheme ServiceDesk -derivedDataPath build > resolve.log 2>&1 \
             || { tail -20 resolve.log; exit 1; }
@@ -60,6 +70,8 @@ jobs:
         run: ./scripts/screenshots.sh build/Build/Products/Debug-iphonesimulator/ServiceDesk.app shots
       - name: Save to the screenshots branch
         run: |
+          # Record the exact package versions the build resolved, so they can be pinned in the repo.
+          find ServiceDesk.xcodeproj build -path '*swiftpm/Package.resolved' -print -quit | xargs -I{} cp {} shots/Package.resolved || true
           cd shots
           printf '# Screenshots\n\nCommit %s, %s\n' "${GITHUB_SHA::7}" "$(date -u '+%Y-%m-%d %H:%M UTC')" > README.md
           git init -q -b screenshots
@@ -72,23 +84,29 @@ jobs:
     # and on the 1st of each month. Needs the App Store Connect secrets plus the two app settings.
     if: github.event_name != 'push'
     runs-on: macos-15
-    env:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
-      GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
-      DESK_API_URL: ${{ secrets.DESK_API_URL }}
+    # Secrets are given only to the steps that need them, never to third-party actions.
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
 
       - name: Check the secrets are set
         id: check
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          GOOGLE_IOS_CLIENT_ID: ${{ secrets.GOOGLE_IOS_CLIENT_ID }}
+          DESK_API_URL: ${{ secrets.DESK_API_URL }}
         run: |
           # Tidy the two app settings: drop stray spaces/line breaks, and use the standard public
           # form of a Workspace web app address (…/a/macros/<domain>/s/<id>/exec → …/macros/s/<id>/exec).
           GOOGLE_IOS_CLIENT_ID=$(printf '%s' "$GOOGLE_IOS_CLIENT_ID" | tr -d '[:space:]')
           DESK_API_URL=$(printf '%s' "$DESK_API_URL" | tr -d '[:space:]' | sed -E 's#^https://script\.google\.com/a/macros/[^/]+/s/#https://script.google.com/macros/s/#')
+          # The repository is public, so keep the cleaned-up values out of its logs too.
+          echo "::add-mask::$DESK_API_URL"
+          echo "::add-mask::$GOOGLE_IOS_CLIENT_ID"
           echo "CLEAN_CLIENT_ID=$GOOGLE_IOS_CLIENT_ID" >> "$GITHUB_ENV"
           echo "CLEAN_API_URL=$DESK_API_URL" >> "$GITHUB_ENV"
           missing=""
@@ -97,13 +115,19 @@ jobs:
           case "$GOOGLE_IOS_CLIENT_ID" in *.apps.googleusercontent.com) ;; *) echo "::error::GOOGLE_IOS_CLIENT_ID should end .apps.googleusercontent.com"; exit 1;; esac
           case "$DESK_API_URL" in https://script.google.com/macros/s/*/exec) ;; *) echo "::error::DESK_API_URL should be the …/exec web app URL of the Mobile API deployment (it starts https://script.google.com/ and ends /exec)"; exit 1;; esac
 
-      - uses: maxim-lobanov/setup-xcode@v1
+      - uses: maxim-lobanov/setup-xcode@ed7a3b1fda3918c0306d1b724322adc0b8cc0a90 # v1
         with:
           xcode-version: latest-stable
 
+      - name: Install XcodeGen
+        run: ./scripts/install-xcodegen.sh
+
       - name: Prepare
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
-          brew install xcodegen
           xcodegen generate
           mkdir -p ~/private_keys
           printf '%s\n' "$ASC_KEY_P8" > ~/private_keys/AuthKey_$ASC_KEY_ID.p8
@@ -121,6 +145,8 @@ jobs:
           PLIST
 
       - name: Archive
+        env:
+          TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
         run: |
           # Build unsigned, then sign ad hoc with the entitlements (push, NFC). The export step
           # re-signs it with Apple's cloud-managed distribution certificate.
@@ -142,6 +168,9 @@ jobs:
           codesign -d --entitlements - "$APP"
 
       - name: Sign for App Store Connect
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           set -o pipefail
           xcodebuild -exportArchive -archivePath build/App.xcarchive \
@@ -168,6 +197,9 @@ jobs:
           [ "$ok" = yes ]
 
       - name: Upload to TestFlight
+        env:
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: |
           IPA=$(ls build/export/*.ipa | head -1)
           xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_KEY_ID" --apiIssuer "$ASC_ISSUER_ID" 2>&1 | tee upload.log | tail -15
@@ -177,7 +209,7 @@ jobs:
         if: always()
         run: rm -rf ~/private_keys
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with:
           name: testflight-logs

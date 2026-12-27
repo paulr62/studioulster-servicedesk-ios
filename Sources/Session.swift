@@ -129,7 +129,7 @@ final class AppSession: ObservableObject {
             phase = .ready
             PushManager.shared.start()
         } catch let e as APIError where e.authError {
-            signOut()
+            signOut(revoke: false)
             signInError = e.message
         } catch {
             phase = .failed(error.localizedDescription)
@@ -148,16 +148,28 @@ final class AppSession: ObservableObject {
         }
     }
 
-    func signOut() {
-        PushManager.shared.signOut()
-        GIDSignIn.sharedInstance.signOut()
+    /// True while a sign-out is still revoking access, so a new sign-in can't race it.
+    @Published var signingOut = false
+
+    /// Signs out. With `revoke`, also withdraws the app's Google access (the Drive and sign-in grant),
+    /// not just the copy on this phone. Auth failures sign out locally only, since revoking needs a valid token.
+    func signOut(revoke: Bool = true) {
+        let pushToken = PushManager.shared.token
+        PushManager.shared.reset()
         boot = .null
         phase = .signedOut
+        signingOut = true
+        Task {
+            if let pushToken { _ = try? await API.shared.call("unregisterPushDevice", .string(pushToken)) }
+            if revoke { try? await GIDSignIn.sharedInstance.disconnect() }
+            GIDSignIn.sharedInstance.signOut()
+            signingOut = false
+        }
     }
 
     private func authFailed() {
         if case .ready = phase {
-            signOut()
+            signOut(revoke: false)
             signInError = "Your sign-in has expired. Sign in again."
         }
     }

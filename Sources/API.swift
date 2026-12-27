@@ -34,10 +34,12 @@ final class API {
     var onAuthFailure: (@MainActor () -> Void)?
 
     private let session: URLSession = {
-        let c = URLSessionConfiguration.default
+        // Ephemeral: ticket data is never written to a disk cache, and cookies live only in memory.
+        let c = URLSessionConfiguration.ephemeral
         c.timeoutIntervalForRequest = 60
         c.timeoutIntervalForResource = 300
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.urlCache = nil
         return URLSession(configuration: c)
     }()
 
