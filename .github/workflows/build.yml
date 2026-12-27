@@ -85,7 +85,7 @@ jobs:
     # Signed build, uploaded to TestFlight: only when started by hand (Actions > Run workflow)
     # and on the 1st of each month. Needs the App Store Connect secrets plus the two app settings.
     if: github.event_name != 'push'
-    runs-on: macos-15
+    runs-on: macos-15-intel
     # Secrets are given only to the steps that need them, never to third-party actions.
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
